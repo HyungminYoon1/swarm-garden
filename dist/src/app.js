@@ -107,7 +107,16 @@ $("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;rules={..
 $("#clear-record").addEventListener("click",()=>{const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");});
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
 for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>selectExperience(b.dataset.experience));
-$("#seed-apply").addEventListener("click",()=>{try{const next=number($("#seed-input").value,1,4294967295,"seed");if(!Number.isInteger(next))throw new RangeError("시드는 정수로 입력하세요.");seed=next;selectExperience(mission?.type??"lab");}catch(error){$("#feedback").textContent=error.message;}});
+$("#seed-form").addEventListener("submit",event=>{
+  event.preventDefault();
+  const input=$("#seed-input");
+  if(!Number.isInteger(input.valueAsNumber)||!input.validity.valid){
+    $("#feedback").textContent="재현 시드는 1부터 4,294,967,295 사이의 정수로 입력하세요.";
+    return;
+  }
+  seed=input.valueAsNumber;
+  selectExperience(mission?.type??"lab");
+});
 canvas.addEventListener("pointermove",event=>{if(mission||mode==="obstacle")return;pointer={...canvasPointer(canvas,event),mode};if(!running)draw(true);});canvas.addEventListener("pointerleave",()=>{pointer=null;if(!running)draw(true);});canvas.addEventListener("pointerdown",event=>{const point=canvasPointer(canvas,event);canvas.focus({preventScroll:true});if(mission){pointer=null;placeBeacon(point);return;}if(mode==="obstacle"){try{addObstacle(world,point.x,point.y);$("#feedback").textContent="장애물 배치됨";}catch(error){$("#feedback").textContent=error.message;}sync();draw(true);}else{pointer={...point,mode};if(!running)draw(true);}});
 canvas.addEventListener("keydown",event=>{const moves={ArrowLeft:[-25,0],ArrowRight:[25,0],ArrowUp:[0,-25],ArrowDown:[0,25]};if(moves[event.key]){event.preventDefault();pointer??={x:mission?.beacon?.x??WIDTH/2,y:mission?.beacon?.y??HEIGHT/2,mode:mode==="avoid"?"avoid":"guide"};pointer.x=clamp(pointer.x+moves[event.key][0],0,WIDTH-.001);pointer.y=clamp(pointer.y+moves[event.key][1],0,HEIGHT-.001);draw(true);}else if(event.key==="Enter"){event.preventDefault();if(mission){placeBeacon(pointer??{x:WIDTH/2,y:HEIGHT/2});pointer=null;}else if(mode==="obstacle"){try{addObstacle(world,pointer?.x??WIDTH/2,pointer?.y??HEIGHT/2);}catch(error){$("#feedback").textContent=error.message;}}draw(true);sync();}else if(event.code==="Space"&&mission){event.preventDefault();releaseBeacon(mission);sync();draw(true);}});
 document.addEventListener("visibilitychange",()=>{if(document.hidden)setRunning(false);});selectExperience("funnel");

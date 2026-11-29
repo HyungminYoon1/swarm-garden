@@ -17,8 +17,16 @@ async function choose(page,label){await page.locator("#operation-choices button"
 async function mainFlow(page,width){
 
   const seed=await page.locator("#seed").innerText();
-  for(const value of ["","0","4294967296"]){await page.locator("#seed-input").fill(value);await click(page,"#seed-apply",width);check(await page.locator("#seed").innerText()===seed,width+": invalid seed preserves world "+value);}
-  await page.locator("#seed-input").fill("21");await click(page,"#seed-apply",width);
+  const seedInput=page.locator("#seed-input");
+  for(const value of ["","0","1.5","4294967296"]){
+    await seedInput.fill(value);
+    if(value==="") await click(page,"#seed-apply",width); else await seedInput.press("Enter");
+    check((await page.locator("#feedback").innerText()).includes("1부터 4,294,967,295 사이의 정수"),width+": range explained for "+value);
+    check(await page.locator("#seed").innerText()===seed,width+": invalid seed preserves world "+value);
+  }
+  await seedInput.fill("22");await seedInput.press("Enter");
+  check(await page.locator("#seed").innerText()==="시드 22",width+": Enter applies corrected seed");
+  await seedInput.fill("21");await click(page,"#seed-apply",width);
   await page.locator("#field").focus();await page.keyboard.press("ArrowRight");await page.keyboard.press("Enter");
   check((await page.locator("#beacon-state").innerText())==="유도 켜짐",width+": keyboard beacon set");
   await page.keyboard.press("Space");check((await page.locator("#beacon-state").innerText())==="유도 꺼짐",width+": keyboard beacon release");

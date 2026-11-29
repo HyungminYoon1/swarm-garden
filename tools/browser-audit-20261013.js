@@ -2,7 +2,7 @@ async (page) => {
   const checks=[],errors=[],assert=(ok,label)=>{if(!ok)throw new Error(label);checks.push(label);},output="../output/qa-20261013/swarm-garden";
   page.on("pageerror",e=>errors.push(e.message));await page.setViewportSize({width:1440,height:1000});
   await page.locator("#seed-input").fill("0");await page.locator("#seed-apply").click();
-  assert((await page.locator("#feedback").innerText()).includes("Invalid seed"),"Zero seed rejected");
+  assert((await page.locator("#feedback").innerText()).includes("1부터 4,294,967,295 사이의 정수"),"Zero seed rejected");
   assert((await page.locator("#seed").innerText())==="시드 21","Invalid seed preserves current world");
   await page.locator("#seed-input").fill("21");await page.locator("#seed-apply").click();
   await page.locator('[data-experience="refuge"]').click();
