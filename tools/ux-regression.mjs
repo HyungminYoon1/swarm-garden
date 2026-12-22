@@ -34,7 +34,7 @@ export const checks = {
     assert.match(await page.locator('#recent-runs').innerText(), /성공/);
     assert.equal(await page.locator('#alignment').inputValue(), '1.5');
     assert.equal(await page.locator('#separation').inputValue(), '3');
-    await page.locator('#clear-record').click();
+    await page.locator('#clear-record').click(); await page.locator("dialog[open] button").last().click();
     await stale.locator('#alignment').press('End');
     await page.reload();
     assert.match(await page.locator('#saved-status').innerText(), /0 \/ 3/);

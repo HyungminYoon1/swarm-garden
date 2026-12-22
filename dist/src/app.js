@@ -3,6 +3,32 @@ import {expose,tool,number,canvasPointer,clamp} from "./ui.js";
 import {createMission,missionTypes,missionEnvironment,objectiveMetrics,stepMission,setBeacon,releaseBeacon} from "./missions.js";
 import {compareRuns} from "./analysis.js";
 import {loadRecord,updateRecord,clearRecord,emptyRecord} from "./storage.js";
+
+function confirmRemoval(message, remove) {
+  if (!window.HTMLDialogElement?.prototype.showModal) {
+    if (window.confirm(message)) remove();
+    return;
+  }
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-labelledby", "removal-question");
+  const question = document.createElement("p");
+  question.id = "removal-question";
+  question.textContent = message;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "취소";
+  cancel.autofocus = true;
+  cancel.onclick = () => dialog.close();
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.textContent = "전체 삭제";
+  accept.onclick = () => { dialog.close(); remove(); };
+  dialog.append(question, cancel, accept);
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.showModal();
+}
+
 const $=s=>document.querySelector(s),canvas=$("#field"),ctx=canvas.getContext("2d");
 let storage;try{storage=window.localStorage;}catch{}
 const loaded=loadRecord(storage);
@@ -12,6 +38,7 @@ let announcedStage=-1,announcedStatus="",metricFrame=0;
 const labels={occupancy:"도착",coherence:"결속",order:"정렬"};
 function settingsText(value){return `분리 ${value.separation.toFixed(1)} · 정렬 ${value.alignment.toFixed(1)} · 응집 ${value.cohesion.toFixed(1)} · 시야 ${value.vision}px`;}
 function renderRecord(message){
+  $("#clear-record").disabled=loadRecord(storage).state==="empty";
   $("#saved-status").textContent=message??`완료 임무 ${record.achievements.length} / 3`;
   $("#recent-runs").replaceChildren();
   for(const r of record.recent){const item=document.createElement("li");item.textContent=`${missionTypes[r.type].name} · ${r.status==="success"?"성공":"실패"} · ${r.stages}/3 · ${r.time.toFixed(1)}초 · 위험 ${r.damage.toFixed(2)} 무리·초`;$("#recent-runs").append(item);}
@@ -106,7 +133,16 @@ for(const key of ["separation","alignment","cohesion","vision"])$("#"+key).addEv
 for(const b of document.querySelectorAll("[data-preset]"))b.addEventListener("click",()=>configure(presets[b.dataset.preset]));for(const b of document.querySelectorAll("[data-mode]"))b.addEventListener("click",()=>{mode=b.dataset.mode;pointer=null;if(mission?.beacon)mission.beacon.mode=mode;sync();if(!running)draw(true);});
 $("#play").addEventListener("click",()=>setRunning(!running));$("#reset").addEventListener("click",()=>reset());$("#retake").addEventListener("click",()=>selectExperience(mission.type));$("#clear").addEventListener("click",()=>{if(mission)return;world.obstacles=[];draw(true);sync();});$("#trail").addEventListener("change",event=>{trail=event.target.checked;persist({trail});draw(true);});
 $("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;rules={...lastRun.startRules};seed=lastRun.seed;selectExperience(lastRun.type);persist({rules});});
-$("#clear-record").addEventListener("click",()=>{const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");});
+$("#clear-record").addEventListener("click",()=>{
+  const snapshot=loadRecord(storage);
+  const r=snapshot.record;
+  confirmRemoval(`설정과 최근 결과 ${r.recent.length}개, 완료 임무 ${r.achievements.length}개를 지울까요?`,()=>{
+    if(JSON.stringify(snapshot)!==JSON.stringify(loadRecord(storage))){
+      renderRecord("기록이 바뀌어 삭제를 취소했습니다.");return;
+    }
+    const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");
+  });
+});
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
 for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>selectExperience(b.dataset.experience));
 $("#seed-form").addEventListener("submit",event=>{
@@ -120,7 +156,9 @@ $("#seed-form").addEventListener("submit",event=>{
   selectExperience(mission?.type??"lab");
 });
 canvas.addEventListener("pointermove",event=>{if(mission||mode==="obstacle")return;pointer={...canvasPointer(canvas,event),mode};if(!running)draw(true);});canvas.addEventListener("pointerleave",()=>{pointer=null;if(!running)draw(true);});canvas.addEventListener("pointerdown",event=>{const point=canvasPointer(canvas,event);canvas.focus({preventScroll:true});if(mission){pointer=null;placeBeacon(point);return;}if(mode==="obstacle"){try{addObstacle(world,point.x,point.y);$("#feedback").textContent="장애물 배치됨";}catch(error){$("#feedback").textContent=error.message;}sync();draw(true);}else{pointer={...point,mode};if(!running)draw(true);}});
-canvas.addEventListener("keydown",event=>{const moves={ArrowLeft:[-25,0],ArrowRight:[25,0],ArrowUp:[0,-25],ArrowDown:[0,25]};if(moves[event.key]){event.preventDefault();pointer??={x:mission?.beacon?.x??WIDTH/2,y:mission?.beacon?.y??HEIGHT/2,mode:mode==="avoid"?"avoid":"guide"};pointer.x=clamp(pointer.x+moves[event.key][0],0,WIDTH-.001);pointer.y=clamp(pointer.y+moves[event.key][1],0,HEIGHT-.001);draw(true);}else if(event.key==="Enter"){event.preventDefault();if(mission){placeBeacon(pointer??{x:WIDTH/2,y:HEIGHT/2});pointer=null;}else if(mode==="obstacle"){try{addObstacle(world,pointer?.x??WIDTH/2,pointer?.y??HEIGHT/2);}catch(error){$("#feedback").textContent=error.message;}}draw(true);sync();}else if(event.code==="Space"&&mission){event.preventDefault();releaseBeacon(mission);sync();draw(true);}});
+canvas.addEventListener("keydown",event=>{
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const moves={ArrowLeft:[-25,0],ArrowRight:[25,0],ArrowUp:[0,-25],ArrowDown:[0,25]};if(moves[event.key]){event.preventDefault();pointer??={x:mission?.beacon?.x??WIDTH/2,y:mission?.beacon?.y??HEIGHT/2,mode:mode==="avoid"?"avoid":"guide"};pointer.x=clamp(pointer.x+moves[event.key][0],0,WIDTH-.001);pointer.y=clamp(pointer.y+moves[event.key][1],0,HEIGHT-.001);draw(true);}else if(event.key==="Enter"){event.preventDefault();if(mission){placeBeacon(pointer??{x:WIDTH/2,y:HEIGHT/2});pointer=null;}else if(mode==="obstacle"){try{addObstacle(world,pointer?.x??WIDTH/2,pointer?.y??HEIGHT/2);}catch(error){$("#feedback").textContent=error.message;}}draw(true);sync();}else if(event.code==="Space"&&mission){event.preventDefault();releaseBeacon(mission);sync();draw(true);}});
 document.addEventListener("visibilitychange",()=>{if(document.hidden)setRunning(false);});selectExperience("funnel");
 renderRecord(loaded.state==="unavailable"?"저장된 기록을 읽을 수 없음":undefined);
 expose([tool("read_swarm_state","Read flock rules and computed aggregate motion, without changing playback.",{},summary,true),tool("configure_swarm","Change bounded flock rules or count, using the same visible controls.",{count:{type:"integer",minimum:40,maximum:280},separation:{type:"number",minimum:0,maximum:3},alignment:{type:"number",minimum:0,maximum:3},cohesion:{type:"number",minimum:0,maximum:3},vision:{type:"number",minimum:30,maximum:130}},configure),tool("set_swarm_playback","Play or pause the flock animation.",{running:{type:"boolean"}},input=>{if(typeof input.running!=="boolean")throw new TypeError("running required");setRunning(input.running);return summary();})]);
