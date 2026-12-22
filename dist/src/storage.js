@@ -44,6 +44,22 @@ export function saveRecord(storage,record,now){
     return {saved:true,progress};
   }catch{return {saved:false,progress:false};}
 }
+// Rebase only this action on the latest durable state, including an explicit reset.
+export function updateRecord(storage, current, changes, now, pendingBase) {
+  const latest = loadRecord(storage);
+  const snapshot = latest.state === "unavailable" ? undefined : JSON.stringify(latest);
+  const retry = pendingBase !== undefined && pendingBase === snapshot;
+  const base = retry || latest.state === "unavailable" ? current : latest.record;
+  const rules = {...base.rules};
+  for (const key of ruleKeys) {
+    if (changes.rules?.[key] !== undefined) rules[key] = changes.rules[key];
+  }
+  let record = {...base, rules, trail: changes.trail ?? base.trail};
+  if (changes.mission) record = recordResult(record, changes.mission);
+  if (latest.state === "unavailable") return {record, saved:false, progress:false};
+  const result = saveRecord(storage, record, now);
+  return {...result, record, pendingBase: result.saved ? undefined : snapshot};
+}
 export function clearRecord(storage){
   try{storage.removeItem(RECORD_KEY);if(storage.getItem(RECORD_KEY)!==null)return {cleared:false,progress:false};return {cleared:true,progress:clearProgress(storage,"swarm-garden")};}
   catch{return {cleared:false,progress:false};}

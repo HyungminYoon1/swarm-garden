@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {emptyRecord,validateRecord,loadRecord,saveRecord,clearRecord,recordResult,RECORD_KEY} from "../dist/src/storage.js";
+import {emptyRecord,validateRecord,loadRecord,saveRecord,updateRecord,clearRecord,recordResult,RECORD_KEY} from "../dist/src/storage.js";
 import {readProgress,writeProgress,clearProgress,APP_IDS,PROGRESS_KEY} from "../dist/src/progress.js";
 import {createMission,setBeacon,stepMission} from "../dist/src/missions.js";
 import {presets} from "../dist/src/model.js";
@@ -20,6 +20,33 @@ test("only real independent completions count; repeated wins, failure and unfini
   const raw=storage.data.get(RECORD_KEY);for(const name of ["seed","boids","beacon","intervals","actions","path","updatedAt"])assert(!raw.includes(`"${name}"`));
   assert.deepEqual(Object.keys(JSON.parse(storage.data.get(PROGRESS_KEY))),["version","apps"]);
 });
+test("stale settings preserve new wins, other controls and deliberate clearing",()=>{
+  const storage=memory(), stale=emptyRecord();
+  const won=recordResult({...emptyRecord(),rules:tight},run("funnel"));
+  saveRecord(storage,won,date);
+  const changed=updateRecord(storage,stale,{rules:{separation:3}},date);
+  assert.equal(changed.saved,true);
+  assert.deepEqual(changed.record.rules,{...tight,separation:3});
+  assert.deepEqual(changed.record.recent,won.recent);
+  assert.equal(readProgress(storage).apps["swarm-garden"].completed,1);
+  clearRecord(storage);
+  updateRecord(storage,changed.record,{trail:false},date);
+  assert.deepEqual(loadRecord(storage).record,{...emptyRecord(),trail:false});
+});
+
+test("an unsaved win survives a settings retry but not a newer durable record",()=>{
+  const storage=memory(), set=storage.setItem;
+  storage.setItem=()=>{throw Error("full");};
+  const failed=updateRecord(storage,emptyRecord(),{mission:run("funnel")},date);
+  assert.equal(failed.saved,false);
+  storage.setItem=set;
+  const retry=updateRecord(storage,failed.record,{trail:false},date,failed.pendingBase);
+  assert.deepEqual(retry.record.achievements,["funnel"]);
+  saveRecord(storage,emptyRecord(),date);
+  const conflicted=updateRecord(storage,failed.record,{trail:false},date,failed.pendingBase);
+  assert.deepEqual(conflicted.record.achievements,[]);
+});
+
 test("malformed, oversized, unknown and impossible record inputs fail closed",()=>{
   const storage=memory();assert.equal(loadRecord(storage).state,"empty");assert.equal(storage.data.size,0);
   const bad=[{...emptyRecord(),version:2},{...emptyRecord(),seed:21},{...emptyRecord(),rules:{...presets.school,alignment:Infinity}},{...emptyRecord(),rules:{...presets.school,vision:131}},{...emptyRecord(),achievements:["unknown"]},{...emptyRecord(),achievements:["funnel","funnel"]},{...emptyRecord(),recent:Array(6).fill({})}];

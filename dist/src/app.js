@@ -2,7 +2,7 @@ import {createWorld,presets,step,metrics,addObstacle,validate,torusDistance,WIDT
 import {expose,tool,number,canvasPointer,clamp} from "./ui.js";
 import {createMission,missionTypes,missionEnvironment,objectiveMetrics,stepMission,setBeacon,releaseBeacon} from "./missions.js";
 import {compareRuns} from "./analysis.js";
-import {loadRecord,saveRecord,clearRecord,emptyRecord,recordResult} from "./storage.js";
+import {loadRecord,updateRecord,clearRecord,emptyRecord} from "./storage.js";
 const $=s=>document.querySelector(s),canvas=$("#field"),ctx=canvas.getContext("2d");
 let storage;try{storage=window.localStorage;}catch{}
 const loaded=loadRecord(storage);
@@ -16,9 +16,11 @@ function renderRecord(message){
   $("#recent-runs").replaceChildren();
   for(const r of record.recent){const item=document.createElement("li");item.textContent=`${missionTypes[r.type].name} · ${r.status==="success"?"성공":"실패"} · ${r.stages}/3 · ${r.time.toFixed(1)}초 · 위험 ${r.damage.toFixed(2)} 무리·초`;$("#recent-runs").append(item);}
 }
-function persist(){
-  record={...record,rules:{...rules},trail};
-  const result=saveRecord(storage,record,new Date().toISOString());
+let pendingBase;
+function persist(changes){
+  const result=updateRecord(storage,record,changes,new Date().toISOString(),pendingBase);
+  record=result.record;
+  pendingBase=result.pendingBase;
   renderRecord(!result.saved?"저장할 수 없음 · 현재 페이지에서만 유지":!result.progress?`완료 임무 ${record.achievements.length} / 3 · 갤러리 요약 갱신 불가`:undefined);
 }
 function showAnalysis(){
@@ -36,7 +38,7 @@ function showAnalysis(){
   const current={type:mission.type,seed,report:r,startRules:{...startRules},ruleChanges};
   const comparison=compareRuns(lastRun,current),signed=(n,d=1)=>`${n>=0?"+":""}${n.toFixed(d)}`;
   $("#analysis-comparison").textContent=comparison?`직전 동일 임무·시드 대비: 확보 ${signed(comparison.stages,0)} · 경과 ${signed(comparison.time)}초 · 유도 ${signed(comparison.spent)}초 · 위험 ${signed(comparison.damage,3)} 무리·초. 이전 시작: ${settingsText(lastRun.startRules)} · 규칙 변경 ${lastRun.ruleChanges}회. 조작 경로도 결과에 영향을 줍니다.`:"비교할 직전 동일 임무·시드 결과 없음";
-  lastRun=current;record=recordResult(record,mission);persist();$("#replay-settings").disabled=false;
+  lastRun=current;persist({mission});$("#replay-settings").disabled=false;
 }
 function sync(){
   for(const key of ["separation","alignment","cohesion","vision"]){$("#"+key).value=rules[key];$("#"+key+"-out").value=rules[key].toFixed(key==="vision"?0:1);}
@@ -98,13 +100,13 @@ function draw(clear=false){
 function tick(now){frame=0;if(!running)return;accumulator+=Math.min((now-(last||now))/1000,.08)*(mission ? .6 : 1);last=now;let n=0;while(accumulator>=1/60&&n++<5){if(mission){startRules??={...rules};stepMission(mission,rules);if(mission.report){showAnalysis();setRunning(false);draw(true);return;}}else step(world,rules,1/60,pointer);accumulator-=1/60;}draw();if(++metricFrame%6===0)updateMetrics();frame=requestAnimationFrame(tick);}
 function setRunning(value){running=Boolean(value)&&!document.hidden&&!(mission&&["success","failure"].includes(mission.status));if(frame)cancelAnimationFrame(frame);frame=0;last=0;accumulator=0;if(running)frame=requestAnimationFrame(tick);sync();}
 function reset(count=world.boids.length){if(mission){selectExperience(mission.type,false);return;}seed=seed===4294967295?1:seed+1;world=createWorld(count,seed);pointer=null;draw(true);sync();}
-function configure(input){const next={...rules};for(const key of ["separation","alignment","cohesion"])if(input[key]!==undefined)next[key]=number(input[key],0,3,key);if(input.vision!==undefined)next.vision=number(input.vision,30,130,"vision");validate(next);const count=input.count===undefined?world.boids.length:number(input.count,40,280,"count");if(!Number.isInteger(count))throw new RangeError("count must be integer");if(mission&&input.count!==undefined)throw new RangeError("미션의 개체 수는 60으로 고정됩니다. 자유 실험에서 변경하세요.");if(mission?.status==="active"&&Object.keys(next).some(k=>next[k]!==rules[k]))ruleChanges++;rules=next;if(count!==world.boids.length)reset(count);persist();sync();if(!running)draw(true);return summary();}
+function configure(input){const next={...rules};for(const key of ["separation","alignment","cohesion"])if(input[key]!==undefined)next[key]=number(input[key],0,3,key);if(input.vision!==undefined)next.vision=number(input.vision,30,130,"vision");validate(next);const count=input.count===undefined?world.boids.length:number(input.count,40,280,"count");if(!Number.isInteger(count))throw new RangeError("count must be integer");if(mission&&input.count!==undefined)throw new RangeError("미션의 개체 수는 60으로 고정됩니다. 자유 실험에서 변경하세요.");if(mission?.status==="active"&&Object.keys(next).some(k=>next[k]!==rules[k]))ruleChanges++;rules=next;if(count!==world.boids.length)reset(count);persist({rules:input});sync();if(!running)draw(true);return summary();}
 function summary(){return {seed,running,rules:{...rules},...metrics(world),mission:mission?{type:mission.type,status:mission.status,stage:mission.stage,time:mission.ticks/60,spent:mission.spent,damage:mission.damage,hold:mission.hold,beacon:mission.beacon?{...mission.beacon}:null,objectives:objectiveMetrics(mission),report:mission.report}:null};}
 for(const key of ["separation","alignment","cohesion","vision"])$("#"+key).addEventListener("input",event=>configure({[key]:Number(event.target.value)}));$("#size").addEventListener("input",event=>configure({count:Number(event.target.value)}));
 for(const b of document.querySelectorAll("[data-preset]"))b.addEventListener("click",()=>configure(presets[b.dataset.preset]));for(const b of document.querySelectorAll("[data-mode]"))b.addEventListener("click",()=>{mode=b.dataset.mode;pointer=null;if(mission?.beacon)mission.beacon.mode=mode;sync();if(!running)draw(true);});
-$("#play").addEventListener("click",()=>setRunning(!running));$("#reset").addEventListener("click",()=>reset());$("#retake").addEventListener("click",()=>selectExperience(mission.type));$("#clear").addEventListener("click",()=>{if(mission)return;world.obstacles=[];draw(true);sync();});$("#trail").addEventListener("change",event=>{trail=event.target.checked;persist();draw(true);});
-$("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;rules={...lastRun.startRules};seed=lastRun.seed;selectExperience(lastRun.type);persist();});
-$("#clear-record").addEventListener("click",()=>{const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");});
+$("#play").addEventListener("click",()=>setRunning(!running));$("#reset").addEventListener("click",()=>reset());$("#retake").addEventListener("click",()=>selectExperience(mission.type));$("#clear").addEventListener("click",()=>{if(mission)return;world.obstacles=[];draw(true);sync();});$("#trail").addEventListener("change",event=>{trail=event.target.checked;persist({trail});draw(true);});
+$("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;rules={...lastRun.startRules};seed=lastRun.seed;selectExperience(lastRun.type);persist({rules});});
+$("#clear-record").addEventListener("click",()=>{const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");});
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
 for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>selectExperience(b.dataset.experience));
 $("#seed-form").addEventListener("submit",event=>{
