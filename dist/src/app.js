@@ -2,7 +2,7 @@ import {createWorld,presets,step,metrics,addObstacle,validate,torusDistance,WIDT
 import {expose,tool,number,canvasPointer,clamp} from "./ui.js";
 import {createMission,missionTypes,missionEnvironment,objectiveMetrics,stepMission,setBeacon,releaseBeacon} from "./missions.js";
 import {compareRuns} from "./analysis.js";
-import {loadRecord,updateRecord,clearRecord,emptyRecord} from "./storage.js";
+import {RECORD_KEY,loadRecord,updateRecord,clearRecord,emptyRecord} from "./storage.js";
 
 function confirmRemoval(message, remove) {
   if (!window.HTMLDialogElement?.prototype.showModal) {
@@ -40,14 +40,42 @@ function settingsText(value){return `분리 ${value.separation.toFixed(1)} · �
 function renderRecord(message){
   $("#clear-record").disabled=loadRecord(storage).state==="empty";
   $("#saved-status").textContent=message??`완료 임무 ${record.achievements.length} / 3`;
+  if (inExperiment() && (Object.keys(record.rules).some(key => record.rules[key] !== rules[key]) || record.trail !== trail)) {
+    $("#saved-status").textContent += " · 다음 실험 설정 " + settingsText(record.rules) + (record.trail ? " · 잔상 켬" : " · 잔상 끔");
+  }
   $("#recent-runs").replaceChildren();
   for(const r of record.recent){const item=document.createElement("li");item.textContent=`${missionTypes[r.type].name} · ${r.status==="success"?"성공":"실패"} · ${r.stages}/3 · ${r.time.toFixed(1)}초 · 위험 ${r.damage.toFixed(2)} 무리·초`;$("#recent-runs").append(item);}
 }
 let pendingBase;
+function inExperiment() {
+  return running || (mission && mission.status !== "ready");
+}
+function applySavedSettings() {
+  rules = {...record.rules};
+  trail = record.trail;
+}
+function refreshSavedSettings() {
+  const latest = loadRecord(storage);
+  if (latest.state === "unavailable" || pendingBase !== undefined ||
+      JSON.stringify(latest.record) === JSON.stringify(record)) return;
+  record = latest.record;
+  if (!inExperiment()) {
+    applySavedSettings();
+    sync();
+    draw(true);
+  }
+  renderRecord();
+}
+window.addEventListener("storage", e => {
+  if (e.key === RECORD_KEY || e.key === null) refreshSavedSettings();
+});
+window.addEventListener("focus", refreshSavedSettings);
+window.addEventListener("pageshow", refreshSavedSettings);
 function persist(changes){
   const result=updateRecord(storage,record,changes,new Date().toISOString(),pendingBase);
   record=result.record;
   pendingBase=result.pendingBase;
+  if (result.saved && !inExperiment()) applySavedSettings();
   renderRecord(!result.saved?"저장할 수 없음 · 현재 페이지에서만 유지":!result.progress?`완료 임무 ${record.achievements.length} / 3 · 갤러리 요약 갱신 불가`:undefined);
 }
 function showAnalysis(){
@@ -97,13 +125,15 @@ function updateMission(){
     $("#mission-status").textContent=terminal?`${mission.status==="success"?"성공":"실패"} · ${mission.report.reason}`:mission.status==="ready"?"준비 · 유도점을 놓고 시작하세요.":`${mission.stage+1}번 집결지로 이동`;
   }
 }
-function selectExperience(type,sameSeed=true){
+function selectExperience(type,sameSeed=true,overrideRules){
+  applySavedSettings();
+  if (overrideRules) rules = {...overrideRules};
   setRunning(false);if(!sameSeed)seed=seed===4294967295?1:seed+1;
   mission=type==="lab"?null:createMission(type,seed);world=mission?mission.world:createWorld(160,seed);
   mode="guide";pointer=null;startRules=null;ruleChanges=0;announcedStage=-1;announcedStatus="";$("#analysis-panel").hidden=true;
   $("#feedback").textContent="";
   $("#comparison-baseline").textContent=lastRun&&mission?.type===lastRun.type&&seed===lastRun.seed?`비교 기준: 직전 ${lastRun.report.stages}/3 · ${lastRun.report.time.toFixed(1)}초 · ${settingsText(lastRun.startRules)}`:"";
-  draw(true);sync();
+  draw(true);sync();renderRecord();
 }
 function placeBeacon(point){
   if(setBeacon(mission,clamp(point.x,0,WIDTH-.001),clamp(point.y,0,HEIGHT-.001),mode))$("#feedback").textContent="유도점 배치됨";
@@ -132,7 +162,7 @@ function summary(){return {seed,running,rules:{...rules},...metrics(world),missi
 for(const key of ["separation","alignment","cohesion","vision"])$("#"+key).addEventListener("input",event=>configure({[key]:Number(event.target.value)}));$("#size").addEventListener("input",event=>configure({count:Number(event.target.value)}));
 for(const b of document.querySelectorAll("[data-preset]"))b.addEventListener("click",()=>configure(presets[b.dataset.preset]));for(const b of document.querySelectorAll("[data-mode]"))b.addEventListener("click",()=>{mode=b.dataset.mode;pointer=null;if(mission?.beacon)mission.beacon.mode=mode;sync();if(!running)draw(true);});
 $("#play").addEventListener("click",()=>setRunning(!running));$("#reset").addEventListener("click",()=>reset());$("#retake").addEventListener("click",()=>selectExperience(mission.type));$("#clear").addEventListener("click",()=>{if(mission)return;world.obstacles=[];draw(true);sync();});$("#trail").addEventListener("change",event=>{trail=event.target.checked;persist({trail});draw(true);});
-$("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;rules={...lastRun.startRules};seed=lastRun.seed;selectExperience(lastRun.type);persist({rules});});
+$("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;seed=lastRun.seed;selectExperience(lastRun.type,true,lastRun.startRules);persist({rules});});
 $("#clear-record").addEventListener("click",()=>{
   const snapshot=loadRecord(storage);
   const r=snapshot.record;
