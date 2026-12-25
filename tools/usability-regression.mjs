@@ -16,4 +16,16 @@ export const checks = {
     await page.click('[data-experience="lab"]');
     assert.equal(await page.getAttribute('[data-experience="lab"]', "aria-pressed"), "true");
   },
+  async I08(page) {
+    const input = page.locator("#seed-input");
+    const original = await page.innerText("#seed");
+    await input.fill("4764321");
+    await page.locator("#alignment").press("ArrowRight");
+    assert.equal(await input.inputValue(), "4764321");
+    assert.equal(await page.innerText("#seed"), original);
+    await input.press("Enter");
+    assert.match(await page.innerText("#seed"), /4764321/);
+    await page.click("#reset");
+    assert.equal(await input.inputValue(), "4764322");
+  },
 };

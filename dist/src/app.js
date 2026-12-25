@@ -97,7 +97,7 @@ function showAnalysis(){
 }
 function sync(){
   for(const key of ["separation","alignment","cohesion","vision"]){$("#"+key).value=rules[key];$("#"+key+"-out").value=rules[key].toFixed(key==="vision"?0:1);}
-  $("#size").value=world.boids.length;$("#size").disabled=Boolean(mission);$("#size-out").value=String(world.boids.length);$("#seed").textContent=`시드 ${seed}`;$("#seed-input").value=seed;$("#count").textContent=`${world.boids.length}개체`;$("#trail").checked=trail;
+  $("#size").value=world.boids.length;$("#size").disabled=Boolean(mission);$("#size-out").value=String(world.boids.length);$("#seed").textContent=`시드 ${seed}`;$("#count").textContent=`${world.boids.length}개체`;$("#trail").checked=trail;
   $("#mode-label").textContent=(mission?"유도점 · ":"커서 · ")+{guide:"모으기",avoid:"피하기",obstacle:"장애물"}[mode];
   for(const b of document.querySelectorAll("[data-mode]")){b.setAttribute("aria-pressed",String(b.dataset.mode===mode));b.disabled=Boolean(mission&&b.dataset.mode==="obstacle");}
   for(const b of document.querySelectorAll("[data-experience]"))b.setAttribute("aria-pressed",String(b.dataset.experience===(mission?.type??"lab")));
@@ -129,6 +129,7 @@ function selectExperience(type,sameSeed=true,overrideRules){
   applySavedSettings();
   if (overrideRules) rules = {...overrideRules};
   setRunning(false);if(!sameSeed)seed=seed===4294967295?1:seed+1;
+  $("#seed-input").value=seed;
   mission=type==="lab"?null:createMission(type,seed);world=mission?mission.world:createWorld(160,seed);
   mode="guide";pointer=null;startRules=null;ruleChanges=0;announcedStage=-1;announcedStatus="";$("#analysis-panel").hidden=true;
   $("#feedback").textContent="";
@@ -156,7 +157,7 @@ function draw(clear=false){
 }
 function tick(now){frame=0;if(!running)return;accumulator+=Math.min((now-(last||now))/1000,.08)*(mission ? .6 : 1);last=now;let n=0;while(accumulator>=1/60&&n++<5){if(mission){startRules??={...rules};stepMission(mission,rules);if(mission.report){showAnalysis();setRunning(false);draw(true);return;}}else step(world,rules,1/60,pointer);accumulator-=1/60;}draw();if(++metricFrame%6===0)updateMetrics();frame=requestAnimationFrame(tick);}
 function setRunning(value){running=Boolean(value)&&!document.hidden&&!(mission&&["success","failure"].includes(mission.status));if(frame)cancelAnimationFrame(frame);frame=0;last=0;accumulator=0;if(running)frame=requestAnimationFrame(tick);sync();}
-function reset(count=world.boids.length){if(mission){selectExperience(mission.type,false);return;}seed=seed===4294967295?1:seed+1;world=createWorld(count,seed);pointer=null;draw(true);sync();}
+function reset(count=world.boids.length){if(mission){selectExperience(mission.type,false);return;}seed=seed===4294967295?1:seed+1;$("#seed-input").value=seed;world=createWorld(count,seed);pointer=null;draw(true);sync();}
 function configure(input){const next={...rules};for(const key of ["separation","alignment","cohesion"])if(input[key]!==undefined)next[key]=number(input[key],0,3,key);if(input.vision!==undefined)next.vision=number(input.vision,30,130,"vision");validate(next);const count=input.count===undefined?world.boids.length:number(input.count,40,280,"count");if(!Number.isInteger(count))throw new RangeError("count must be integer");if(mission&&input.count!==undefined)throw new RangeError("미션의 개체 수는 60으로 고정됩니다. 자유 실험에서 변경하세요.");if(mission?.status==="active"&&Object.keys(next).some(k=>next[k]!==rules[k]))ruleChanges++;rules=next;if(count!==world.boids.length)reset(count);persist({rules:input});sync();if(!running)draw(true);return summary();}
 function summary(){return {seed,running,rules:{...rules},...metrics(world),mission:mission?{type:mission.type,status:mission.status,stage:mission.stage,time:mission.ticks/60,spent:mission.spent,damage:mission.damage,hold:mission.hold,beacon:mission.beacon?{...mission.beacon}:null,objectives:objectiveMetrics(mission),report:mission.report}:null};}
 for(const key of ["separation","alignment","cohesion","vision"])$("#"+key).addEventListener("input",event=>configure({[key]:Number(event.target.value)}));$("#size").addEventListener("input",event=>configure({count:Number(event.target.value)}));
