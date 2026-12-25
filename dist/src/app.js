@@ -174,7 +174,9 @@ $("#clear-record").addEventListener("click",()=>{
   });
 });
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
-for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>selectExperience(b.dataset.experience));
+for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>{
+  if(b.dataset.experience!==(mission?.type??"lab"))selectExperience(b.dataset.experience);
+});
 $("#seed-form").addEventListener("submit",event=>{
   event.preventDefault();
   const input=$("#seed-input");
