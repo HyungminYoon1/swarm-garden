@@ -125,7 +125,28 @@ function updateMission(){
     $("#mission-status").textContent=terminal?`${mission.status==="success"?"성공":"실패"} · ${mission.report.reason}`:mission.status==="ready"?"준비 · 유도점을 놓고 시작하세요.":`${mission.stage+1}번 집결지로 이동`;
   }
 }
+// A paused world stays in this tab only, one per mission.
+const pausedMissions=new Map();
+function switchExperience(type){
+  if(type===(mission?.type??"lab"))return;
+  if(mission && !mission.report && (mission.ticks || mission.beacon)){
+    pausedMissions.set(mission.type,{seed,mission,mode,rules:{...rules},startRules,ruleChanges,
+      comparison:$("#comparison-baseline").textContent});
+  }
+  const paused=pausedMissions.get(type);
+  if(!paused){selectExperience(type);return;}
+  setRunning(false);
+  pausedMissions.delete(type);
+  ({seed,mission,mode,rules,startRules,ruleChanges}=paused);
+  world=mission.world;pointer=null;announcedStage=-1;announcedStatus="";
+  $("#seed-input").value=seed;
+  $("#analysis-panel").hidden=true;
+  $("#comparison-baseline").textContent=paused.comparison;
+  $("#feedback").textContent="이전 임무를 일시정지 상태로 불러왔습니다.";
+  draw(true);sync();renderRecord();
+}
 function selectExperience(type,sameSeed=true,overrideRules){
+  pausedMissions.delete(type);
   applySavedSettings();
   if (overrideRules) rules = {...overrideRules};
   setRunning(false);if(!sameSeed)seed=seed===4294967295?1:seed+1;
@@ -168,17 +189,17 @@ $("#clear-record").addEventListener("click",()=>{
   const snapshot=loadRecord(storage);
   const r=snapshot.record;
   const inProgress=mission && !["ready","success","failure"].includes(mission.status);
-  const warning=inProgress?" 현재 임무도 처음부터 다시 시작합니다.":"";
+  const warning=(inProgress||pausedMissions.size)?" 현재 진행 중이거나 멈춘 임무도 처음부터 다시 시작합니다.":"";
   confirmRemoval(`설정과 최근 결과 ${r.recent.length}개, 완료 임무 ${r.achievements.length}개를 지울까요?${warning}`,()=>{
     if(JSON.stringify(snapshot)!==JSON.stringify(loadRecord(storage))){
       renderRecord("기록이 바뀌어 삭제를 취소했습니다.");return;
     }
-    const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");
+    const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}pausedMissions.clear();record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");
   });
 });
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
 for(const b of document.querySelectorAll("[data-experience]"))b.addEventListener("click",()=>{
-  if(b.dataset.experience!==(mission?.type??"lab"))selectExperience(b.dataset.experience);
+  switchExperience(b.dataset.experience);
 });
 $("#seed-form").addEventListener("submit",event=>{
   event.preventDefault();

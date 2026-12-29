@@ -2,6 +2,20 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async K10(page) {
+    await page.click("#field");
+    await page.click("#play");
+    await page.waitForFunction(() => !document.querySelector("#time-left").textContent.startsWith("65"));
+    await page.click("#play");
+    const state = () => page.locator("#time-left,#mission-status,#budget-left,#beacon-state,#play").allTextContents();
+    const paused = await state();
+    await page.click("[data-experience=lab]");
+    await page.press("#alignment","ArrowRight");
+    await page.click("[data-experience=funnel]");
+    assert.deepEqual(await state(),paused);
+    await page.click("#retake");
+    assert.equal(await page.innerText("#time-left"), "65.0초");
+  },
   async J10(page) {
     await page.locator("#separation").press("ArrowRight");
     await page.click("#play");
