@@ -167,7 +167,9 @@ $("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;seed=last
 $("#clear-record").addEventListener("click",()=>{
   const snapshot=loadRecord(storage);
   const r=snapshot.record;
-  confirmRemoval(`설정과 최근 결과 ${r.recent.length}개, 완료 임무 ${r.achievements.length}개를 지울까요?`,()=>{
+  const inProgress=mission && !["ready","success","failure"].includes(mission.status);
+  const warning=inProgress?" 현재 임무도 처음부터 다시 시작합니다.":"";
+  confirmRemoval(`설정과 최근 결과 ${r.recent.length}개, 완료 임무 ${r.achievements.length}개를 지울까요?${warning}`,()=>{
     if(JSON.stringify(snapshot)!==JSON.stringify(loadRecord(storage))){
       renderRecord("기록이 바뀌어 삭제를 취소했습니다.");return;
     }

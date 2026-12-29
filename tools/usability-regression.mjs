@@ -2,6 +2,20 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async J10(page) {
+    await page.locator("#separation").press("ArrowRight");
+    await page.click("#play");
+    await page.waitForFunction(() => document.querySelector("#time-left").textContent !== "65.0초");
+    await page.click("#play");
+    const paused = await page.innerText("#time-left");
+    await page.click("#clear-record");
+    assert.match(await page.innerText("#removal-question"), /현재.*(임무|미션).*처음/);
+    await page.getByRole("button",{name:"취소",exact:true}).click();
+    assert.equal(await page.innerText("#time-left"), paused);
+    await page.click("#clear-record");
+    await page.getByRole("button",{name:"전체 삭제",exact:true}).click();
+    assert.equal(await page.innerText("#time-left"), "65.0초");
+  },
   async H07(page) {
     await page.fill("#seed-input", "123");
     await page.click("#seed-apply");
