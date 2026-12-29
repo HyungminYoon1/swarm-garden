@@ -185,7 +185,8 @@ for(const key of ["separation","alignment","cohesion","vision"])$("#"+key).addEv
 for(const b of document.querySelectorAll("[data-preset]"))b.addEventListener("click",()=>configure(presets[b.dataset.preset]));for(const b of document.querySelectorAll("[data-mode]"))b.addEventListener("click",()=>{mode=b.dataset.mode;pointer=null;if(mission?.beacon)mission.beacon.mode=mode;sync();if(!running)draw(true);});
 $("#play").addEventListener("click",()=>setRunning(!running));$("#reset").addEventListener("click",()=>reset());$("#retake").addEventListener("click",()=>selectExperience(mission.type));$("#clear").addEventListener("click",()=>{if(mission)return;world.obstacles=[];draw(true);sync();});$("#trail").addEventListener("change",event=>{trail=event.target.checked;persist({trail});draw(true);});
 $("#replay-settings").addEventListener("click",()=>{if(!lastRun)return;seed=lastRun.seed;selectExperience(lastRun.type,true,lastRun.startRules);persist({rules});});
-$("#clear-record").addEventListener("click",()=>{
+$("#clear-record").addEventListener("click", event =>{
+  event.currentTarget.focus({preventScroll:true});
   const snapshot=loadRecord(storage);
   const r=snapshot.record;
   const inProgress=mission && !["ready","success","failure"].includes(mission.status);
