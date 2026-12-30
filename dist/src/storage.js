@@ -36,16 +36,17 @@ export function recordResult(record,mission){
   const recent={type:mission.type,status:mission.status,time,stages,spent,damage,missing:{...analysis.missing},resets:analysis.resets};
   return validateRecord({...record,achievements:mission.status==="success"?[...new Set([...record.achievements,mission.type])]:record.achievements,recent:[recent,...record.recent].slice(0,5)});
 }
-export function saveRecord(storage,record,now){
+// Private saves stay synchronous. Queue only the gallery write in the browser.
+export function saveRecord(storage,record,now,publish=action=>action()){
   try{
     const data=validateRecord(record),raw=JSON.stringify(data);storage.setItem(RECORD_KEY,raw);
     if(storage.getItem(RECORD_KEY)!==raw)return {saved:false,progress:false};
-    const progress=writeProgress(storage,"swarm-garden",data.achievements.length,ids.length,now);
+    const progress=publish(()=>storage.getItem(RECORD_KEY)!==raw||writeProgress(storage,"swarm-garden",data.achievements.length,ids.length,now));
     return {saved:true,progress};
   }catch{return {saved:false,progress:false};}
 }
 // Rebase only this action on the latest durable state, including an explicit reset.
-export function updateRecord(storage, current, changes, now, pendingBase) {
+export function updateRecord(storage, current, changes, now, pendingBase, publish) {
   const latest = loadRecord(storage);
   const snapshot = latest.state === "unavailable" ? undefined : JSON.stringify(latest);
   const retry = pendingBase !== undefined && pendingBase === snapshot;
@@ -57,10 +58,10 @@ export function updateRecord(storage, current, changes, now, pendingBase) {
   let record = {...base, rules, trail: changes.trail ?? base.trail};
   if (changes.mission) record = recordResult(record, changes.mission);
   if (latest.state === "unavailable") return {record, saved:false, progress:false};
-  const result = saveRecord(storage, record, now);
+  const result = saveRecord(storage, record, now, publish);
   return {...result, record, pendingBase: result.saved ? undefined : snapshot};
 }
-export function clearRecord(storage){
-  try{storage.removeItem(RECORD_KEY);if(storage.getItem(RECORD_KEY)!==null)return {cleared:false,progress:false};return {cleared:true,progress:clearProgress(storage,"swarm-garden")};}
+export function clearRecord(storage,publish=action=>action()){
+  try{storage.removeItem(RECORD_KEY);if(storage.getItem(RECORD_KEY)!==null)return {cleared:false,progress:false};return {cleared:true,progress:publish(()=>clearProgress(storage,"swarm-garden"))};}
   catch{return {cleared:false,progress:false};}
 }

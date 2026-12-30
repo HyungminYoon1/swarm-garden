@@ -2,6 +2,21 @@
 import assert from "node:assert/strict";
 
 export const checks = {
+  async U10(page) {
+    await page.click("#field");
+    await page.click("#play");
+    await page.waitForFunction(() => parseFloat(document.querySelector("#time-left").innerText)<64.9);
+    await page.click("#play");
+    const progress = () => page.locator("#time-left,#beacon-state").allTextContents();
+    const before = await progress();
+    assert(before.some(text=>text.includes("켜짐")));
+    page.once("dialog", d=>d.dismiss());
+    await page.locator("#seed-input").press("Enter");
+    assert.deepEqual(await progress(),before);
+    page.once("dialog", d=>d.accept());
+    await page.locator("#seed-input").press("Enter");
+    assert.match(await page.innerText("#beacon-state"),/꺼짐/);
+  },
   async R09(page) {
     await page.click("[data-preset=school]");
     const trigger = page.locator("#clear-record");

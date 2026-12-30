@@ -2,6 +2,7 @@ import {createWorld,presets,step,metrics,addObstacle,validate,torusDistance,WIDT
 import {expose,tool,number,canvasPointer,clamp} from "./ui.js";
 import {createMission,missionTypes,missionEnvironment,objectiveMetrics,stepMission,setBeacon,releaseBeacon} from "./missions.js";
 import {compareRuns} from "./analysis.js";
+import {withProgressLock} from "./progress.js";
 import {RECORD_KEY,loadRecord,updateRecord,clearRecord,emptyRecord} from "./storage.js";
 
 function confirmRemoval(message, remove) {
@@ -71,12 +72,16 @@ window.addEventListener("storage", e => {
 });
 window.addEventListener("focus", refreshSavedSettings);
 window.addEventListener("pageshow", refreshSavedSettings);
+const publish=action=>withProgressLock(action,()=>false);
 function persist(changes){
-  const result=updateRecord(storage,record,changes,new Date().toISOString(),pendingBase);
+  const result=updateRecord(storage,record,changes,new Date().toISOString(),pendingBase,publish);
   record=result.record;
   pendingBase=result.pendingBase;
   if (result.saved && !inExperiment()) applySavedSettings();
-  renderRecord(!result.saved?"저장할 수 없음 · 현재 페이지에서만 유지":!result.progress?`완료 임무 ${record.achievements.length} / 3 · 갤러리 요약 갱신 불가`:undefined);
+  renderRecord(!result.saved?"저장할 수 없음 · 현재 페이지에서만 유지":undefined);
+  if(result.saved)Promise.resolve(result.progress).then(ok=>{
+    if(!ok&&record===result.record)renderRecord(`완료 임무 ${record.achievements.length} / 3 · 갤러리 요약 갱신 불가`);
+  });
 }
 function showAnalysis(){
   const r=mission.report,a=r.analysis,spec=missionTypes[mission.type];
@@ -195,7 +200,11 @@ $("#clear-record").addEventListener("click", event =>{
     if(JSON.stringify(snapshot)!==JSON.stringify(loadRecord(storage))){
       renderRecord("기록이 바뀌어 삭제를 취소했습니다.");return;
     }
-    const result=clearRecord(storage);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}pausedMissions.clear();record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord(result.progress?"기록 지움":"기록 지움 · 갤러리 요약 삭제 불가");
+    const result=clearRecord(storage,publish);if(!result.cleared){renderRecord("기록을 지울 수 없음");return;}pausedMissions.clear();record=emptyRecord();pendingBase=undefined;lastRun=null;$("#replay-settings").disabled=true;$("#comparison-baseline").textContent="";$("#analysis-panel").hidden=true;rules={...record.rules};trail=record.trail;selectExperience(mission?.type??"lab");renderRecord("기록 지움");
+    const cleared=record;
+    Promise.resolve(result.progress).then(ok=>{
+      if(!ok&&record===cleared)renderRecord("기록 지움 · 갤러리 요약 삭제 불가");
+    });
   });
 });
 $("#release").addEventListener("click",()=>{if(mission)releaseBeacon(mission);sync();draw(true);});
@@ -207,6 +216,11 @@ $("#seed-form").addEventListener("submit",event=>{
   const input=$("#seed-input");
   if(!Number.isInteger(input.valueAsNumber)||!input.validity.valid){
     $("#feedback").textContent="재현 시드는 1부터 4,294,967,295 사이의 정수로 입력하세요.";
+    return;
+  }
+  if(mission && !mission.report && (running || mission.ticks || mission.beacon) &&
+     !window.confirm("시드를 적용하면 현재 임무의 진행 상황과 유도점이 초기화됩니다. 다시 시작할까요?")){
+    input.focus();
     return;
   }
   seed=input.valueAsNumber;
